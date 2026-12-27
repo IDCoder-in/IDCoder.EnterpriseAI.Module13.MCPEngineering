@@ -2,13 +2,13 @@
 
 ## 1. Context
 
-An MCP server exposes capabilities over Streamable HTTP. This lab hosts a first server with one echo tool and calls it from a client.
+An MCP server exposes capabilities over Streamable HTTP. This lab hosts a first Northwind server with one echo tool, then lists that tool and calls it from a client. The client also sends an empty message and an unknown tool name.
 
 ## 2. Goal
 
 Create a .NET 10 Web application named `FirstMcpServer` and a console application named `FirstMcpClient`.
 
-When the server is running, the client must print `hello ORD-1001`.
+When the server is running, the client must list `echo`, print `hello ORD-1001` and `hello SKU-MUG`, print `Echo '': rejected` for an empty message, and print `UnknownTool:` with an exception name for `missing_echo`.
 
 ## 3. Prerequisites
 
@@ -19,7 +19,7 @@ When the server is running, the client must print `hello ORD-1001`.
 dotnet --version
 ```
 
-This lab is self-contained.
+This lab is self-contained. Use two terminals: start the server, then run the client.
 
 ## 4. Step-by-Step Practice
 
@@ -51,7 +51,15 @@ app.Run();
 public static class EchoTool
 {
     [McpServerTool, Description("Echoes the message back to the client.")]
-    public static string Echo(string message) => $"hello {message}";
+    public static string Echo(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return "Echo '': rejected";
+        }
+
+        return $"hello {message}";
+    }
 }
 ```
 
@@ -76,10 +84,38 @@ var transport = new HttpClientTransport(new HttpClientTransportOptions
     TransportMode = HttpTransportMode.StreamableHttp
 });
 await using var client = await McpClient.CreateAsync(transport);
-var result = await client.CallToolAsync(
-    "echo",
-    new Dictionary<string, object?> { ["message"] = "ORD-1001" });
-Console.WriteLine(result.Content.OfType<TextContentBlock>().First().Text);
+foreach (var tool in await client.ListToolsAsync())
+{
+    Console.WriteLine($"Tool: {tool.Name}");
+}
+
+await CallEchoAsync(client, "ORD-1001");
+await CallEchoAsync(client, "SKU-MUG");
+await CallEchoAsync(client, "   ");
+await CallUnknownAsync(client);
+
+static async Task CallEchoAsync(McpClient client, string message)
+{
+    var result = await client.CallToolAsync(
+        "echo",
+        new Dictionary<string, object?> { ["message"] = message });
+    Console.WriteLine(result.Content.OfType<TextContentBlock>().First().Text);
+}
+
+static async Task CallUnknownAsync(McpClient client)
+{
+    try
+    {
+        await client.CallToolAsync(
+            "missing_echo",
+            new Dictionary<string, object?> { ["message"] = "ORD-1001" });
+        Console.WriteLine("UnknownTool: succeeded");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"UnknownTool: {ex.GetType().Name}");
+    }
+}
 ```
 
 ### Step 5 – Build both projects
@@ -107,12 +143,22 @@ dotnet run
 
 ## 6. Expected Output
 
+The unknown-tool exception name can vary. The remaining lines must include:
+
 ```text
+Tool: echo
 hello ORD-1001
+hello SKU-MUG
+Echo '': rejected
 ```
+
+The last line must start with `UnknownTool:`.
 
 ## 7. Verification
 
 1. Confirm the server starts on port `5903`.
-2. Confirm the client prints `hello ORD-1001`.
-3. Confirm the server uses Streamable HTTP.
+2. Confirm the client lists `echo`.
+3. Confirm the client prints `hello ORD-1001` and `hello SKU-MUG`.
+4. Confirm the empty message is rejected.
+5. Confirm the unknown tool `missing_echo` fails.
+6. Confirm the server uses Streamable HTTP.

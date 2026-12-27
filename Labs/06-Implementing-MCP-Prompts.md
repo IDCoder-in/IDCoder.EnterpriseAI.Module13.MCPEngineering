@@ -2,13 +2,13 @@
 
 ## 1. Context
 
-MCP prompts are reusable templates. This lab publishes `order_total_prompt` and renders it for `ORD-1001`.
+MCP prompts are reusable templates. This lab publishes `order_total_prompt` and `sku_price_prompt`, renders them for `ORD-1001`, `ORD-9999`, and `SKU-MUG`, then asks for an unknown prompt name.
 
 ## 2. Goal
 
 Create a .NET 10 Web application named `OrderPromptsServer` and a console application named `OrderPromptsClient`.
 
-When the server is running, the client must print a prompt that mentions `ORD-1001`.
+When the server is running, the client must list `order_total_prompt` and `sku_price_prompt`, print rendered prompts that mention `ORD-1001`, `ORD-9999`, and `SKU-MUG`, print `OrderId '': rejected` for an empty order id, and print `UnknownPrompt:` with an exception name for `missing_prompt`.
 
 ## 3. Prerequisites
 
@@ -19,7 +19,7 @@ When the server is running, the client must print a prompt that mentions `ORD-10
 dotnet --version
 ```
 
-This lab is self-contained.
+This lab is self-contained. Use two terminals: start the server, then run the client.
 
 ## 4. Step-by-Step Practice
 
@@ -52,7 +52,25 @@ public static class OrderPrompts
 {
     [McpServerPrompt, Description("Ask about an order total.")]
     public static string OrderTotalPrompt(string orderId)
-        => $"What is the total of {orderId}?";
+    {
+        if (string.IsNullOrWhiteSpace(orderId))
+        {
+            return "OrderId '': rejected";
+        }
+
+        return $"What is the total of {orderId}?";
+    }
+
+    [McpServerPrompt, Description("Ask about a catalog price.")]
+    public static string SkuPricePrompt(string sku)
+    {
+        if (string.IsNullOrWhiteSpace(sku))
+        {
+            return "Sku '': rejected";
+        }
+
+        return $"What is the price of {sku}?";
+    }
 }
 ```
 
@@ -82,12 +100,35 @@ foreach (var prompt in await client.ListPromptsAsync())
     Console.WriteLine($"Prompt: {prompt.Name}");
 }
 
-var result = await client.GetPromptAsync(
-    "order_total_prompt",
-    new Dictionary<string, object?> { ["orderId"] = "ORD-1001" });
-foreach (var message in result.Messages)
+await RenderAsync(client, "order_total_prompt", new Dictionary<string, object?> { ["orderId"] = "ORD-1001" });
+await RenderAsync(client, "order_total_prompt", new Dictionary<string, object?> { ["orderId"] = "ORD-9999" });
+await RenderAsync(client, "sku_price_prompt", new Dictionary<string, object?> { ["sku"] = "SKU-MUG" });
+await RenderAsync(client, "order_total_prompt", new Dictionary<string, object?> { ["orderId"] = "   " });
+await RenderUnknownAsync(client);
+
+static async Task RenderAsync(McpClient client, string name, Dictionary<string, object?> arguments)
 {
-    Console.WriteLine($"PromptText: {message.Content}");
+    var result = await client.GetPromptAsync(name, arguments);
+    foreach (var message in result.Messages)
+    {
+        string text = message.Content is TextContentBlock block ? block.Text : message.Content?.ToString() ?? string.Empty;
+        Console.WriteLine($"PromptText: {text}");
+    }
+}
+
+static async Task RenderUnknownAsync(McpClient client)
+{
+    try
+    {
+        await client.GetPromptAsync(
+            "missing_prompt",
+            new Dictionary<string, object?> { ["orderId"] = "ORD-1001" });
+        Console.WriteLine("UnknownPrompt: succeeded");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"UnknownPrompt: {ex.GetType().Name}");
+    }
 }
 ```
 
@@ -116,10 +157,13 @@ dotnet run
 
 ## 6. Expected Output
 
-The prompt text varies in formatting. The output must include `order_total_prompt` and `ORD-1001`.
+The prompt text can vary in formatting. The output must include `order_total_prompt`, `sku_price_prompt`, `ORD-1001`, `ORD-9999`, `SKU-MUG`, and `OrderId '': rejected`. The last line must start with `UnknownPrompt:`.
 
 ## 7. Verification
 
-1. Confirm the prompt name is `order_total_prompt`.
-2. Confirm the rendered prompt mentions `ORD-1001`.
-3. Confirm the server is running on port `5906`.
+1. Confirm the prompt names `order_total_prompt` and `sku_price_prompt` are listed.
+2. Confirm the rendered prompts mention `ORD-1001` and `ORD-9999`.
+3. Confirm the catalog prompt mentions `SKU-MUG`.
+4. Confirm the empty order id is rejected.
+5. Confirm `missing_prompt` is reported as an unknown prompt.
+6. Confirm the server is running on port `5906`.
